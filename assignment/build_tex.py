@@ -63,6 +63,11 @@ for i, b in enumerate(out):
                   + b.replace('Current: ', r'\textbf{Current: }')
                      .replace(' SAAS: ', '\\\\\n\\textbf{SAAS: }')
                   + '\n' + r'\end{quote}')
+    elif b.startswith('A text schematic, qualitative rather than measured:'):
+        lines = [x.strip() for x in b.split('\n') if x.strip()]
+        out[i] = (r'\begin{quote}\small' + '\n'
+                  + '\\\\\n'.join(inline(x) for x in lines)
+                  + '\n' + r'\end{quote}')
 
 items = re.findall(r'(?m)^\[(\d+)\]\s+(.+)$', refs_raw)
 ref_tex = []
@@ -125,7 +130,7 @@ TAIL = r"""
 \endgroup
 
 \vspace{6pt}
-{\footnotesize\noindent Sources [12]--[16] and [18] are the peer comparison drawn on in Section 2.2; [17] and [19] are studies of dropout prediction used in Sections 3.7 and 5.3; [20] is a source on fairness; [21]--[23] support the adoption analysis; [24]--[26] are procurement benchmarks, not prices for this system. Course concepts draw on [1]--[5]; [8] is a published attendance-monitoring policy cited in Section 5.3. References [27]--[29] are the governing instruments for a deployment in mainland China; [30]--[32] are published leave procedures at comparable institutions, cited for the process they specify rather than as evidence about this campus.}
+{\footnotesize\noindent Sources [12]--[16] and [18] are the peer comparison drawn on in Section 2.2; [17] and [19] are studies of dropout prediction used in Sections 3.7 and 5.3; [20] is a source on fairness; [21]--[23] support the adoption analysis; [24]--[26] are procurement benchmarks, not prices for this system. Course concepts draw on [1]--[5]; [8] is a published attendance-monitoring policy cited in Section 5.3. References [27]--[29] are the governing instruments for a deployment in mainland China; [30]--[32] are published leave procedures at comparable institutions, cited for the process they specify rather than as evidence about this campus; [33] is this campus's published Leave from Study rule, cited only for its duration-tiered approvals.}
 
 \end{document}
 """
