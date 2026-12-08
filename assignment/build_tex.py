@@ -68,6 +68,18 @@ for i, b in enumerate(out):
         out[i] = (r'\begin{quote}\small' + '\n'
                   + '\\\\\n'.join(inline(x) for x in lines)
                   + '\n' + r'\end{quote}')
+    elif b.startswith('| Party |') and '|---|' in b:
+        rows = [[c.strip() for c in line.strip().strip('|').split('|')]
+                for line in b.split('\n') if line.strip().startswith('|')]
+        rows = [r for r in rows if not all(set(c) <= set('-: ') for c in r)]
+        lines = [r'\begin{center}\small', r'\begin{tabular}{|l|l|l|l|}', r'\hline']
+        lines.append(' & '.join(r'\textbf{%s}' % inline(c) for c in rows[0]) + r' \\')
+        lines.append(r'\hline')
+        for r in rows[1:]:
+            lines.append(' & '.join(inline(c) for c in r) + r' \\')
+            lines.append(r'\hline')
+        lines += [r'\end{tabular}', r'\end{center}']
+        out[i] = '\n'.join(lines)
 
 items = re.findall(r'(?m)^\[(\d+)\]\s+(.+)$', refs_raw)
 ref_tex = []
