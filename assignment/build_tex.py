@@ -142,7 +142,7 @@ TAIL = r"""
 \endgroup
 
 \vspace{6pt}
-{\footnotesize\noindent Sources [12]--[16] and [18] are the peer comparison drawn on in Section 2.2; [17] and [19] are studies of dropout prediction used in Sections 3.7 and 5.3; [20] is a source on fairness; [21]--[23] support the adoption analysis; [24]--[26] are procurement benchmarks, not prices for this system. Course concepts draw on [1]--[5]; [8] is a published attendance-monitoring policy cited in Section 5.3. References [27]--[29] are the governing instruments for a deployment in mainland China; [30]--[32] are published leave procedures at comparable institutions, cited for the process they specify rather than as evidence about this campus; [33] is this campus's published Leave from Study rule, cited only for its duration-tiered approvals.}
+{\footnotesize\noindent Sources [12]--[16] and [18] are the peer comparison drawn on in Section 2.2; [17] and [19] are studies of dropout prediction used in Sections 3.7 and 5.3; [20] is a source on fairness; [21]--[23] support the adoption analysis; [24]--[26] are procurement benchmarks, not prices for this system. Course concepts draw on [1]--[5]; [8] is a published attendance-and-engagement regulation cited in Section 5.3; [11] is the author's own repository documentation and is self-reported. References [27]--[29] are the governing instruments for a deployment in mainland China; [30]--[32] are published leave procedures at comparable institutions, cited for the process they specify rather than as evidence about this campus; [33] is a postgraduate-only Leave from Study rule, cited as an analogy for duration-tiered approvals and not as evidence about undergraduate classroom absence.}
 
 \end{document}
 """
