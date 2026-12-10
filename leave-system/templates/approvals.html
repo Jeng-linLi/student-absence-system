@@ -3,6 +3,7 @@
 {% block content %}
 <h1>{{ '全部假單' if scope == 'all' else '待我審批' }}</h1>
 
+{% if scope == 'all' %}<p class="muted">統計與匯出只含本人職責範圍；代理授權只限待辦審批，不包含整批資料匯出。</p>{% endif %}
 <div class="card">
   <div class="actions" style="margin:0 0 12px">
     <a class="btn sm {{ '' if scope=='todo' else 'ghost' }}" href="{{ url_for('approvals', scope='todo', q=search_q, date_from=date_from, date_to=date_to) }}">待我審批</a>

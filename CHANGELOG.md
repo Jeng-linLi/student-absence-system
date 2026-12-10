@@ -9,6 +9,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### 1.21.0-pilot.1 — 單校試點候選版
+
+- `pilot.py`：Waitress 回環監聽、獨立資料目錄、互動建管、SQLite WAL、檢查／備份／還原；不寫示範學生，不接受未掃描的附件。
+- OIDC 改為 RS256 + JWKS、iss/aud/azp/nonce/時效及人工 issuer/subject 綁定。**不繼承舊 email／username 自動綁定，升級須重新核對身分。**
+- 有界唯讀事件 API、HMAC Webhook（持久化游標，至少一次）；課表動態預覽採純文字渲染；同時提交的配額／日期在寫交易內重新驗證。
+- Windows 本機驗收：302 passed、1 skipped（無建立符號連結權限）；263 smoke checks passed。原始碼和獨立 EXE 均透過真實 HTTP 完成建帳、兩筆並行提交僅一張成功、兩級審批、學生查結果及停服備份。另以獨立目錄完成還原演練。
+- 不宣稱校方對接、全校負載、完整英文介面、法律／SLA 或商用發行已驗收。
+
 ## [1.20.0] — 2026-11-10
 
 **安全與正確性修復：共享附件的完整生命週期，以及 Email 異動後的驗證狀態與安全連結。**

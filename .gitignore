@@ -6,6 +6,8 @@ __pycache__/
 venv/
 env/
 
+.pilot-state/
+.env
 # 本地資料庫與上傳檔案（含個資，勿入版本控制）
 leave-system/leave_system.db
 leave-system/uploads/*

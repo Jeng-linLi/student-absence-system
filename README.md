@@ -7,7 +7,9 @@ One problem, three artefacts: a **runnable prototype**, an **enterprise design p
 
 一個問題，三份產出：可執行的原型、企業級設計提案包，以及促成這一切的個人創意作業。
 
-**Prototype version ｜原型版本：`v1.20.0`**（2026-11-10）· Commercial License · CI passing
+**可執行版本：`1.21.0-pilot.1` · 單校單機試點，不是全校生產認證。** 在 `leave-system` 安裝 `requirements.txt`，執行 `python pilot.py init`、`python pilot.py serve`，開啟 `http://127.0.0.1:5055`。沒有示範帳密。**[試點操作與上線閘門](leave-system/README.md#單校試點)**。
+
+以下 v1.20.0 的版本紀錄與原型說明為歷史基線。試點入口不使用下文的示範啟動及舊 SSO 映射。
 · 商業化方案見 [`COMMERCIAL.md`](COMMERCIAL.md)
 · 完整痛點與就緒度登錄見 [`SAAS-PAIN-POINTS.md`](SAAS-PAIN-POINTS.md)
 

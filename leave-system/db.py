@@ -69,6 +69,8 @@ def transaction():
     depth = getattr(g, '_tx_depth', 0)
     g._tx_depth = depth + 1
     try:
+        if depth == 0 and not db.in_transaction:
+            db.execute('BEGIN IMMEDIATE')
         yield db
         if depth == 0:
             db.commit()

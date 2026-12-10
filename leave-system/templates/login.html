@@ -23,13 +23,13 @@
     </div>
 
     <div class="card">
-      <h3>帳號登入</h3>
+      <h3>帳號登入 · Sign in</h3>
       <form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>帳號（學號 / 教工號）</label>
-        <input name="username" placeholder="2024001" required autofocus>
-        <label>密碼</label>
-        <input name="password" type="password" placeholder="••••••" required>
+        <label for="username">帳號 / Username</label>
+        <input id="username" name="username" autocomplete="username" required autofocus>
+        <label for="password">密碼 / Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
         <div class="actions"><button class="btn" type="submit">登入</button></div>
       </form>
 
@@ -44,7 +44,7 @@
       </div>
       {% endif %}
 
-      <div class="demo">
+      {% if config.SHOW_DEMO %}<div class="demo">
         <strong>演示帳號</strong>（統一密碼 <span class="mono">Demo@2026</span>）
         <table>
           <tr><th>角色</th><th>帳號</th><th>姓名</th></tr>
@@ -53,7 +53,7 @@
           <tr><td>院系</td><td class="mono">F001</td><td>王院辦</td></tr>
           <tr><td>管理員</td><td class="mono">admin</td><td>系統管理員</td></tr>
         </table>
-      </div>
+      </div>{% endif %}
     </div>
   </div>
 </div>

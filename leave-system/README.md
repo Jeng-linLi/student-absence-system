@@ -1,4 +1,27 @@
-# 線上請假系統（原型 v1.20.0）
+# 線上請假系統 · 1.21.0-pilot.1
+
+## 單校試點
+
+原倉 [LICENSE](../LICENSE) 僅免費授權內部評估；生產部署須另有商業授權。本次不修改原授權。Windows 建置：在 `leave-system` 安裝 `pyinstaller==6.22.3` 和 `requirements.txt`，執行 `python build_windows.py <輸出資料夾>`。
+
+**用途：先在一台受控電腦，用虛構資料驗收。不是多校 SaaS，不是已獲校方批准的服務。** 試點使用 Waitress、SQLite WAL 和獨立資料目錄；不啟用示範帳號、虛構課表或預設密碼。
+
+1. **Windows 發行包**：把 `AbsencePilot.exe` 放到只有自己或服務帳號能讀寫的本機資料夾，雙擊。首次依終端提示自訂管理員密碼（至少 12 碼，含大小寫與數字）；不要把密碼交給任何人。瀏覽器開 `http://127.0.0.1:5055`，帳號 `pilot-admin`。未提供程式碼簽章；遵守校方的執行政策，不要停用系統防護。
+2. **從原始碼**：在 `leave-system/` 建 Python 3.11+ 虛擬環境，安裝 `python -m pip install -r requirements.txt`；執行 `python pilot.py init`、`python pilot.py check`、`python pilot.py serve`。Windows 可把 `python pilot.py` 替換成 `./AbsencePilot.exe`。啟動不覆寫舊庫。不要用下方示範版 `start.bat` 開放服務。
+3. **走一張單**：管理員在「帳號管理」依序建同一測試院系的導師、院系審批人及虛構學生，為學生指定導師；在「學期與校曆」設定試用期。學生提交一天事假，由導師核准，學生重新登入核對結果。再新增「需院系」的假別，驗證只有第二級核准後生效。試點只有事假，其他假別、額度與留存期由學校決定。
+4. **資料位置**：`.pilot-state/` 位於程式旁，可用 `LEAVE_STATE_DIR` 指向本地加密磁碟上的專用目錄；勿放網路磁碟、雲同步目錄、下載共用資料夾。Windows 需為服務帳號設定 NTFS ACL；資料庫及備份本身沒有加密。重啟必須沿用同一目錄；不得用 demo DB 覆蓋。
+5. **維運**：`check` 檢查 DB 完整性與整合設定，`GET /healthz` 是存活探針，不代表郵件、SSO 或掃毒已驗通。`backup` 建立並驗證 DB＋活動附件快照。請先暫停寫入、將備份加密異地保存；`session.key`、退役附件與外部服務密鑰需分開保管。還原演練：在另一個空的測試目錄 `init` → `manage verify-backup <bundle>` → 確認指向測試目錄且服務停止後 `manage restore-backup <bundle> --yes` → `check` → 用原資料庫的帳號驗收。不要在運行中的正式庫試還原。
+6. **課表與附件**：`manage import-timetable <UTF-8 CSV>`，實際學號需先建帳；請先備份再取代既有課表。未接掃毒引擎時拒收附件。啟用前由 IT 配置 `LEAVE_AV_CMD`（如 `clamdscan --no-summary {file}`，路徑含空白需加引號），驗證病毒庫、故障拒收與保存期限。先不用醫療資料。
+7. **校內多人使用**：由校方在同主機配置 TLS reverse proxy 到 `127.0.0.1:5055`；設定 `LEAVE_BASE_URL` 為固定 HTTPS origin，重啟。不要直接轉發 HTTP 埠。設定服務自動重啟、每日備份、磁碟容量與 /healthz 監控及值班窗口。對外轉發前先驗收，不要公開實際資料。
+8. **OIDC**：僅支援 confidential client、`client_secret_post`、RS256。設定 `SSO_ISSUER`、`SSO_JWKS_URL`、`SSO_CLIENT_ID`、`SSO_CLIENT_SECRET`、`SSO_AUTHORIZE_URL`、`SSO_TOKEN_URL`、`SSO_REDIRECT_URI`（必須為 HTTPS 服務 origin 加 `/callback`）。校方核實 subject 後執行 `bind-sso <本地帳號> <subject>`。檢查簽章、issuer、audience、nonce、效期與多 audience 的 azp。只按 issuer＋subject 綁定；不沿用舊 external_id、不按姓名或 Email 自動連結、不按 claims 自動給管理員權限。
+9. **事件整合**：預設關閉。`LEAVE_EVENT_TOKEN` 設為至少 32 字元隨機值，僅透過 HTTPS 使用 `GET /api/v1/events?after=0&limit=50`，在 Authorization header 傳 Bearer token。欄位僅事件 ID、假單 ID、動作、本機時間；時間依主機時區設定。每次依 `next_cursor` 續讀，limit 上限 100。`LEAVE_WEBHOOK_URL` 與另一把獨立 `LEAVE_WEBHOOK_SECRET` 配妥後，排程單一 `dispatch` 作業，成功 2xx 才推進游標，每次最多 50 筆。接收端先校驗 HMAC-SHA256(`X-Leave-Timestamp` + `.` + 原始 body)，拒收過期時間戳，以 event_id 去重後才回 2xx。支援至少一次投遞，不是即時推播 SLA。事件 ID 可關聯假單，僅授權校內服務可取用。
+10. **上線 Go/No-go**：教務核對課表來源、代理權限、兩級政策；IT 驗證真實 IdP、SMTP、TLS、掃毒、並發峰值、備份異地還原與監控；資料負責人簽核蒐集目的、保留期和備份存取。任一未核對就維持模擬資料，故障退回既有人工流程。PostgreSQL 遷移、多校租戶隔離、完整英文介面、法律簽核及 SLA 均非本版交付，不應據此承諾全校上線。
+
+**重跑驗收**：確認 5055 未被使用，在 `leave-system/` 執行 `python accept_pilot.py` 或 `python accept_pilot.py --exe <AbsencePilot.exe 路徑>`。使用臨時資料目錄、真實 HTTP、三種角色與兩筆並行提交，檢查只有一張單被建立、順序核准、備份可驗證。這是功能驗收，不是容量壓測。
+
+### 歷史原型說明（v1.20.0）
+
+以下記錄保留供開發與示範；若與試點章節衝突，以試點章節為準。
 
 學生線上提交假單 → 導師審批 → （必要時）院系複核 → 核准生效。Flask + SQLite，開箱即跑。
 
@@ -11,8 +34,8 @@
 ## 啟動
 
 ```bash
-# 或雙擊 start.bat
-"C:\\Users\\Johnny\\.workbuddy-ai\\binaries\\python\\envs\\default\\Scripts\\python.exe" app.py
+# 僅示範：Windows 可雙擊 start.bat；bash：
+LEAVE_DEMO=1 python app.py
 ```
 
 打開 <http://127.0.0.1:5055>。首次啟動自動建庫並寫入示範資料。

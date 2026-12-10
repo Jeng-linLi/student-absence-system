@@ -690,7 +690,8 @@ class _FakeSMTP:
     def __exit__(self, *a):
         return False
 
-    def starttls(self):
+    def starttls(self, *, context):
+        assert context.check_hostname
         pass
 
     def login(self, *a):
@@ -1060,21 +1061,22 @@ check('SSO 預設關閉：/login/sso 直接導回登入',
       and '/login' in _c2.get('/login/sso').headers.get('Location', ''))
 
 # 臨時在行程內開啟 SSO，並以 stub 取代網路呼叫，驗證完整授權碼流程（離線）
-_orig_post = _sso_mod._http_post_json
-_orig_get = _sso_mod._http_get_json
+import app as _routes
+_orig_exchange = _routes.exchange_code
+_orig_verify = _routes.verify_identity
+app.config.update(SSO_ISSUER='https://idp.test', SSO_JWKS_URL='https://idp.test/keys',
+                  SSO_CLIENT_SECRET='offline-test-client')
 app.config['SSO_CLIENT_ID'] = 'smoke-cid'
 app.config['SSO_AUTHORIZE_URL'] = 'https://idp.test/authorize'
 app.config['SSO_TOKEN_URL'] = 'https://idp.test/token'
 app.config['SSO_USERINFO_URL'] = 'https://idp.test/userinfo'
-app.config['SSO_REDIRECT_URI'] = 'http://localhost/callback'
+app.config['SSO_REDIRECT_URI'] = 'https://leave.test/callback'
 app.config['SSO_USERNAME_CLAIM'] = 'preferred_username'
 app.config['SSO_AUTO_LINK_EMAIL'] = '1'
 _sso_sub = 'smoke-sub-1'
-db_exec("UPDATE users SET external_id=? WHERE username='admin'", (_sso_sub,))
-_sso_mod._http_post_json = lambda *a, **k: {'access_token': 'tok'}
-_sso_mod._http_get_json = lambda *a, **k: {'sub': _sso_sub,
-                                           'preferred_username': 'admin',
-                                           'email': 'admin@school.edu'}
+db_exec("INSERT INTO oidc_bindings SELECT ?,?,id FROM users WHERE username='admin'", ('https://idp.test', _sso_sub))
+_routes.exchange_code = lambda code: {'id_token':'offline'}
+_routes.verify_identity = lambda raw, nonce: {'sub': _sso_sub, 'iss':'https://idp.test'}
 _c3 = app.test_client()
 _ls = _c3.get('/login/sso')
 check('SSO 開啟：/login/sso 跳轉到 IdP 授權網址',
@@ -1087,9 +1089,9 @@ check('SSO 開啟：/callback 完成身分對映並建立 session（導向儀表
       _cb.status_code == 302 and _cb.headers.get('Location', '') in ('/', '/?'))
 check('SSO 登入後可進入系統', _c3.get('/').status_code == 200)
 # 還原：清掉 stub 與 external_id，避免影響後續
-_sso_mod._http_post_json = _orig_post
-_sso_mod._http_get_json = _orig_get
-db_exec("UPDATE users SET external_id=NULL WHERE username='admin'")
+_routes.exchange_code = _orig_exchange
+_routes.verify_identity = _orig_verify
+db_exec('DELETE FROM oidc_bindings WHERE issuer=? AND subject=?', ('https://idp.test',_sso_sub))
 
 # -------------------------- B1/B2：自助密碼重設與 Email 驗證（v1.12.0）--------------------------
 import app as _app_mod

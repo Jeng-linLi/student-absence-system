@@ -154,7 +154,11 @@ def parse_timetable_csv(text):
     if not numbered:
         return result
 
-    reader = list(csv.reader([ln for _i, ln in numbered]))
+    try:
+        reader = [next(csv.reader([ln], strict=True)) for _i, ln in numbered]
+    except (csv.Error, StopIteration):
+        err(0, '', 'CSV 格式錯誤；不接受跨行欄位，整批未匯入')
+        return result
     mapping = _map_header(reader[0]) if reader else None
     start = 1 if mapping else 0
 

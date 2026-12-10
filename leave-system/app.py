@@ -57,13 +57,18 @@ from calendar_import import (parse_calendar_text, apply_calendar,
 from timetable_import import (parse_timetable_csv, apply_timetable,
                              timetable_coverage, pad_time, MAX_IMPORT_ROWS)
 from backup import create_backup, verify_backup, restore_backup, BackupError
-from sso import sso_configured, sso_settings, authorize_url, exchange_code, \
-    fetch_userinfo, resolve_user
+from sso import sso_configured, authorize_url, exchange_code, verify_identity, resolve_user
+
+from events import bp as events_bp
 
 app = Flask(__name__)
-app.secret_key = os.environ.get('LEAVE_SECRET', 'dev-only-change-me-in-production')
+app.register_blueprint(events_bp)
+app.secret_key = os.environ.get('LEAVE_SECRET') or secrets.token_urlsafe(48)
+app.config['SHOW_DEMO'] = os.environ.get('LEAVE_DEMO') == '1' and os.environ.get('LEAVE_PILOT') != '1'
 app.config['MAX_CONTENT_LENGTH'] = MAX_ATTACHMENT_MB * 1024 * 1024
 app.config['CSRF_ENABLED'] = True
+app.config['PILOT'] = os.getenv('LEAVE_PILOT') == '1'
+app.config['PILOT_ATTACHMENTS'] = bool(os.getenv('LEAVE_AV_CMD', '').strip())
 
 # Session cookie 強化：HttpOnly 阻擋 JS 讀取、SameSite=Lax 阻擋跨站送出
 app.config.update(
@@ -74,13 +79,12 @@ app.config.update(
 
 # 預設密鑰告警：生產環境務必以 LEAVE_SECRET 覆寫，否則 session 可被偽造
 if os.environ.get('LEAVE_SECRET') is None:
-    print('[安全警告] 使用預設 secret_key（LEAVE_SECRET 未設定）。'
-          '僅限本地開發，切勿直接上線。')
+    print('[開發模式] 未設定 LEAVE_SECRET；重啟後工作階段失效。')
 
 # 單一登入（SSO / OIDC，A2·v1.8.0）：把環境變數載入 app.config，
 # 既能被 sso.py 讀到，也能在測試時由 app.config 直接覆寫。
 for _k in ('SSO_CLIENT_ID', 'SSO_CLIENT_SECRET', 'SSO_AUTHORIZE_URL',
-           'SSO_TOKEN_URL', 'SSO_USERINFO_URL', 'SSO_REDIRECT_URI',
+           'SSO_TOKEN_URL', 'SSO_ISSUER', 'SSO_JWKS_URL', 'SSO_REDIRECT_URI',
            'SSO_SCOPES', 'SSO_USERNAME_CLAIM', 'SSO_ROLE_CLAIM',
            'SSO_DEFAULT_ROLE', 'SSO_PROVISION', 'SSO_AUTO_LINK_EMAIL'):
     app.config.setdefault(_k, os.environ.get(_k, ''))
@@ -261,7 +265,8 @@ def send_email(to_addr, subject, body):
                           int(os.environ.get('LEAVE_SMTP_PORT', '587')),
                           timeout=timeout) as s:
             if os.environ.get('LEAVE_SMTP_TLS', '1') == '1':
-                s.starttls()
+                import ssl
+                s.starttls(context=ssl.create_default_context())
             if os.environ.get('LEAVE_SMTP_USER'):
                 s.login(os.environ['LEAVE_SMTP_USER'], os.environ.get('LEAVE_SMTP_PASS', ''))
             s.send_message(msg)
@@ -460,6 +465,16 @@ def csrf_token():
 @app.before_request
 def csrf_protect():
     """所有 POST 請求都必須帶上與 session 一致的 CSRF token。"""
+    if app.config['PILOT'] and request.endpoint in ('cron_escalate', 'cron_purge_attachments'):
+        if request.method != 'POST':
+            return jsonify(error='POST required'), 405
+        if 'token' in request.args:
+            return jsonify(error='Use X-Cron-Token header'), 400
+        secret = os.getenv('LEAVE_CRON_TOKEN')
+        if secret:
+            if not hmac.compare_digest(request.headers.get('X-Cron-Token','').encode(), secret.encode()):
+                return jsonify(error='forbidden'), 403
+            return  # Dedicated machine credential; never authenticate from browser cookies here.
     if request.method != 'POST':
         return
     if not app.config.get('CSRF_ENABLED', True):
@@ -982,7 +997,14 @@ def login_sso():
     # state 防 CSRF／授權碼注入；綁在 session 上，回呼時比對
     state = secrets.token_urlsafe(24)
     session['sso_state'] = state
-    return redirect(authorize_url(state))
+    nonce = secrets.token_urlsafe(32)
+    session['sso_nonce'] = nonce
+    now = time.time()
+    session['sso_started'] = now
+    with transaction():
+        execute('DELETE FROM oidc_challenges WHERE expires<?', (now,))
+        execute('INSERT INTO oidc_challenges VALUES (?,?)', (hashlib.sha256(state.encode()).hexdigest(), now+300))
+    return redirect(authorize_url(state, nonce))
 
 
 @app.route('/callback')
@@ -991,7 +1013,12 @@ def sso_callback():
         return redirect(url_for('login'))
     # ① state 比對：失敗直接踢回登入，不給任何錯誤細節
     state = request.args.get('state', '')
-    if not state or state != session.pop('sso_state', None):
+    nonce = session.pop('sso_nonce', None)
+    expected = session.pop('sso_state', None)
+    age = time.time() - session.pop('sso_started', 0)
+    if (not nonce or not state or not expected or state != expected or not 0 <= age <= 300
+            or not execute_guard('DELETE FROM oidc_challenges WHERE state_hash=? AND expires>=?',
+                                 (hashlib.sha256(state.encode()).hexdigest(), time.time()))):
         flash('SSO 狀態驗證失敗，請重新登入。', 'error')
         return redirect(url_for('login'))
     code = request.args.get('code')
@@ -1001,12 +1028,12 @@ def sso_callback():
     # ② 兌換授權碼 → userinfo；網路錯誤不該把頁面炸掉，退回本地登入
     try:
         token = exchange_code(code)
-        claims = fetch_userinfo(token['access_token'])
-    except (urllib.error.URLError, ValueError, KeyError, Exception):  # noqa: BLE001
+        claims = verify_identity(token['id_token'], nonce)
+    except Exception:  # OAuth/JWT errors must not expose credentials or upstream details.
         flash('SSO 身分驗證失敗，請稍後再試或改用本地帳號。', 'error')
         return redirect(url_for('login'))
     # ③ 對映到本地使用者；對應不到則退回（不建立來歷不明的帳號）
-    user, err = resolve_user(claims)
+    user = resolve_user(claims)
     if not user:
         flash('SSO 帳號無法對應到本系統使用者。', 'error')
         return redirect(url_for('login'))
@@ -1578,6 +1605,9 @@ def new_request():
             flash(f"「{ltype['name']}」必須上傳證明文件。", 'error')
             return render_template('new_request.html', types=types, form=request.form)
         if has_file:
+            if app.config['PILOT'] and not av_configured():
+                flash('試點未啟用掃描器，暫不接受附件。', 'error')
+                return render_template('new_request.html', types=types, form=request.form)
             if not allowed_file(file.filename):
                 flash('證明文件格式不支援（僅 PDF/圖片/Word）。', 'error')
                 return render_template('new_request.html', types=types, form=request.form)
@@ -1630,6 +1660,12 @@ def new_request():
             # 逐句 commit 的話，中途失敗會留下「有假單沒有審批記錄」的孤兒。
             # atomic() 另負責在提交後才寄出通知郵件（不佔著寫入鎖寄信）。
             with atomic():
+                # Within BEGIN IMMEDIATE, another simultaneous submit cannot pass the same check.
+                if overlapping_requests(u['id'], start_date, end_date) or quota_exceeded(u['id'], ltype, start_date, days):
+                    if final_path:
+                        os.remove(final_path)
+                    flash('已有重疊假單或額度已變更，請重新核對。', 'error')
+                    return render_template('new_request.html', types=types, form=request.form)
                 rid = execute(
                     'INSERT INTO leave_requests (student_id, leave_type_id, start_date, end_date, '
                     'start_period, end_period, days, reason, attachment, contact_phone, '
@@ -3045,9 +3081,9 @@ def admin_import_timetable():
     f = request.files.get('csv_file')
     if f and f.filename:
         try:
-            text = f.read().decode('utf-8-sig', errors='replace')
-        except OSError:
-            flash('讀取上傳檔案失敗。', 'error')
+            text = f.read().decode('utf-8-sig')
+        except (OSError, UnicodeError):
+            flash('讀取失敗，請提供 UTF-8 CSV。', 'error')
             return redirect(url_for('admin_timetable'))
     parsed = parse_timetable_csv(text)
     if not parsed['rows']:
@@ -3056,7 +3092,11 @@ def admin_import_timetable():
         return redirect(url_for('admin_timetable'))
     try:
         with atomic():
+            if app.config['PILOT'] and parsed['errors']:
+                raise ValueError('Invalid CSV rows')
             stats = apply_timetable(parsed, mode=mode)
+            if app.config['PILOT'] and stats['unknown']:
+                raise ValueError('Unrecognized students')
             log_action(None, current_user()['id'], 'import_timetable',
                        f"{mode} 模式：{stats['students']} 位學生、"
                        f"{stats['rows']} 節課"
@@ -3238,10 +3278,12 @@ def scan_file_for_malware(path):
     if not cmd:
         return 'clean', 'av-disabled'
     try:
-        proc = subprocess.run(
-            shlex.split(cmd.replace('{file}', path)),
-            capture_output=True, text=True, timeout=AV_TIMEOUT_SEC)
-    except (OSError, subprocess.TimeoutExpired) as exc:
+        argv = shlex.split(cmd)
+        if '{file}' not in argv:
+            return 'error', 'av-missing-file-argument'
+        proc = subprocess.run([path if part == '{file}' else part for part in argv],
+                              capture_output=True, text=True, errors='replace', timeout=AV_TIMEOUT_SEC)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         return 'error', f'av-failed-{exc.__class__.__name__}'
     if proc.returncode == 0:
         return 'clean', 'av-clean'
@@ -3423,7 +3465,7 @@ def healthz():
         q('SELECT COUNT(*) c FROM users')      # schema 完整性：核心表可查
         return jsonify({'status': 'ok', 'db': 'up', 'version': APP_VERSION})
     except Exception as exc:  # noqa: BLE001 — 探針只需回報狀態，不吐堆疊
-        return jsonify({'status': 'error', 'db': str(exc)}), 503
+        return jsonify({'status': 'error', 'db': 'unavailable'}), 503
 
 
 @app.route('/uploads/<path:filename>')
@@ -3574,17 +3616,22 @@ def import_timetable_command(path, merge):
     try:
         with open(path, encoding='utf-8-sig') as f:
             text = f.read()
-    except OSError as exc:
-        print(f'讀取失敗：{exc}')
-        return
+    except (OSError, UnicodeError) as exc:
+        raise click.ClickException('讀取失敗，請檢查 UTF-8 CSV 與路徑。') from exc
     parsed = parse_timetable_csv(text)
     if not parsed['rows']:
+        if app.config['PILOT']:
+            raise click.ClickException('課表沒有有效列，整批未寫入。')
         print('沒有解析到任何課，請檢查檔案格式。')
         for e in parsed['errors'][:10]:
             print(f"  第 {e['line']} 行：{e['msg']}（{e['raw']}）")
         return
     with app.app_context(), atomic():
+        if app.config['PILOT'] and parsed['errors']:
+            raise click.ClickException('CSV 含無效列，整批未寫入。')
         stats = apply_timetable(parsed, mode='merge' if merge else 'replace')
+        if app.config['PILOT'] and stats['unknown']:
+            raise click.ClickException('有未建帳學號，整批回滾。')
         log_action(None, None, 'import_timetable',
                    f"CLI {path}（{'merge' if merge else 'replace'}）："
                    f"{stats['students']} 位學生、{stats['rows']} 節課")
@@ -3791,6 +3838,8 @@ def seed_calendar():
 
 
 if __name__ == '__main__':
+    if not app.config['SHOW_DEMO']:
+        raise SystemExit('試點請使用 python pilot.py init / serve。僅本機示範才明確設定 LEAVE_DEMO=1。')
     with app.app_context():
         init_db()
         created = seed()

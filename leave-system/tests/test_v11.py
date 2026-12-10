@@ -216,7 +216,8 @@ def test_smtp_uses_timeout(monkeypatch):
         def __exit__(self, *a):
             return False
 
-        def starttls(self):
+        def starttls(self, *, context):
+            assert context.check_hostname
             pass
 
         def login(self, *a):

@@ -162,6 +162,8 @@ def create_backup(db_path, upload_dir, output_dir=None,
             try:
                 source.backup(target)
                 target.commit()
+                # An archive has no live writer: keep it standalone, even if the source uses WAL.
+                target.execute('PRAGMA journal_mode=DELETE').fetchone()
             finally:
                 target.close()
                 source.close()

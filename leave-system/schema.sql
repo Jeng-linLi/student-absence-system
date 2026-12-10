@@ -90,8 +90,20 @@ CREATE TABLE IF NOT EXISTS notifications (
     digest_claimed_at TEXT                          -- 認領時間；逾期可由其他 worker 回收
 );
 CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read);
-CREATE INDEX IF NOT EXISTS idx_notif_digest ON notifications(
-    digest_pending, digest_sent_at, digest_claim, user_id);
+-- idx_notif_digest is created by apply_migrations() after adding legacy columns.
+
+CREATE TABLE IF NOT EXISTS oidc_challenges (
+    state_hash TEXT PRIMARY KEY, expires REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oidc_expiry ON oidc_challenges(expires);
+CREATE TABLE IF NOT EXISTS oidc_bindings (
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+    PRIMARY KEY (issuer, subject)
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_events ON audit_logs(id)
+    WHERE action IN ('submit','approve','reject','withdraw');
 
 -- v1.19.0 · D4 通知偏好：沒有紀錄時沿用舊行為（即時 Email）。
 -- 安全郵件（密碼重設／Email 驗證）不走這組偏好，仍照常寄送。
