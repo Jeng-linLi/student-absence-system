@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 
 def configure(args):
+    if os.getenv('LEAVE_PG_DSN') or os.getenv('LEAVE_PG_ACTIVE'):
+        raise ValueError('This launcher is SQLite only. Use pg_pilot.py for PostgreSQL.')
     home = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).resolve().parent
     state = Path(os.getenv('LEAVE_STATE_DIR') or home / '.pilot-state').resolve()
     key = state / 'session.key'

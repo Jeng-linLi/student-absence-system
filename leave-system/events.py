@@ -42,7 +42,9 @@ def dispatch_once():
     endpoint = os.getenv('LEAVE_WEBHOOK_URL',''); key = os.getenv('LEAVE_WEBHOOK_SECRET','')
     if not is_https_url(endpoint) or len(key) < 32: raise ValueError('Webhook requires HTTPS and a random secret of at least 32 characters.')
     sink = hashlib.sha256(endpoint.encode()).hexdigest()
-    execute('CREATE TABLE IF NOT EXISTS webhook_offsets (sink TEXT PRIMARY KEY, cursor INTEGER NOT NULL)')
+    from db import using_postgres
+    if not using_postgres():
+        execute('CREATE TABLE IF NOT EXISTS webhook_offsets (sink TEXT PRIMARY KEY, cursor INTEGER NOT NULL)')
     current = q('SELECT cursor FROM webhook_offsets WHERE sink=?',(sink,),one=True)
     batch = page(current['cursor'] if current else 0,50)
     if not batch['events']: return 0
@@ -53,5 +55,5 @@ def dispatch_once():
     with urllib.request.build_opener(NoRedirect()).open(req,timeout=8) as response:
         if not 200 <= response.status < 300: raise ValueError('Webhook not acknowledged')
     execute('INSERT INTO webhook_offsets VALUES (?,?) ON CONFLICT(sink) DO UPDATE SET '
-            'cursor=max(cursor,excluded.cursor)',(sink,batch['next_cursor']))
+            'cursor=CASE WHEN webhook_offsets.cursor>excluded.cursor THEN webhook_offsets.cursor ELSE excluded.cursor END',(sink,batch['next_cursor']))
     return len(batch['events'])

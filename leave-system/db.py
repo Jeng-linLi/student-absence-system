@@ -12,8 +12,16 @@ UPLOAD_DIR = os.environ.get('LEAVE_UPLOAD_DIR') or os.path.join(BASE_DIR, 'uploa
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
+def using_postgres():
+    return os.getenv('LEAVE_PG_ACTIVE') == '1'
+
+
 def get_db():
     if 'db' not in g:
+        if using_postgres():
+            from pg_store import connect
+            g.db = connect()
+            return g.db
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
         conn.execute('PRAGMA foreign_keys = ON')
@@ -27,8 +35,15 @@ def close_db(e=None):
         db.close()
 
 
+def run_query(sql, args=()):
+    if using_postgres():
+        # Application SQL only; values are always bound separately by the driver.
+        sql = sql.replace('%', '%%').replace('?', '%s').replace(' LIKE ', ' ILIKE ')
+    return get_db().execute(sql, args)
+
+
 def q(sql, args=(), one=False):
-    cur = get_db().execute(sql, args)
+    cur = run_query(sql, args)
     rv = cur.fetchall()
     cur.close()
     return (rv[0] if rv else None) if one else rv
@@ -37,14 +52,26 @@ def q(sql, args=(), one=False):
 def _write(sql, args=()):
     """執行寫入；交易進行中不逐句 commit，交由 transaction() 統一提交。"""
     db = get_db()
-    cur = db.execute(sql, args)
-    if not getattr(g, '_tx_depth', 0):
+    cur = run_query(sql, args)
+    if not using_postgres() and not getattr(g, '_tx_depth', 0):
         db.commit()
     return cur
 
 
 def execute(sql, args=()):
-    return _write(sql, args).lastrowid
+    if using_postgres():
+        from pg_store import identity_insert
+        if identity_insert(sql):
+            with _write(sql + ' RETURNING id', args) as cur:
+                row = cur.fetchone()
+                return row['id'] if row else None
+        _write(sql, args).close()
+        return None
+    cur = _write(sql, args)
+    try:
+        return cur.lastrowid
+    finally:
+        cur.close()
 
 
 def execute_guard(sql, args=()):
@@ -69,6 +96,10 @@ def transaction():
     depth = getattr(g, '_tx_depth', 0)
     g._tx_depth = depth + 1
     try:
+        if using_postgres():
+            with db.transaction():
+                yield db
+            return
         if depth == 0 and not db.in_transaction:
             db.execute('BEGIN IMMEDIATE')
         yield db
@@ -83,6 +114,8 @@ def transaction():
 
 
 def init_db():
+    if using_postgres():
+        raise ValueError('Initialize PostgreSQL only through pg_pilot.py import-backup.')
     with open(os.path.join(BASE_DIR, 'schema.sql'), encoding='utf-8') as f:
         get_db().executescript(f.read())
     get_db().commit()

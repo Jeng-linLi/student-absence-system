@@ -36,7 +36,7 @@ from email.message import EmailMessage
 import click
 
 from db import (BASE_DIR, DB_PATH, UPLOAD_DIR, get_db, close_db,  # noqa: F401
-                q, execute, execute_guard, transaction, init_db)
+                q, execute, execute_guard, transaction, init_db, run_query, using_postgres)
 from utils import (FACULTY_THRESHOLD_DAYS, ALLOWED_EXT,
                    MAX_BACKDATE_DAYS, MAX_SINGLE_DAYS, MAX_ATTACHMENT_MB,
                    MAX_AFFECTED_DAYS,
@@ -448,6 +448,12 @@ def atomic():
 
 
 def log_action(request_id, actor_id, action, detail=''):
+    # A feed cursor requires commit order, not just sequence allocation order.
+    # Workflow events are emitted inside the state transition transaction.
+    if using_postgres() and action in ('submit', 'approve', 'reject', 'withdraw'):
+        if not getattr(g, '_tx_depth', 0):
+            raise RuntimeError('Workflow events require a transaction')
+        q('SELECT pg_advisory_xact_lock(188451, 1)')
     execute('INSERT INTO audit_logs (request_id, actor_id, action, detail) VALUES (?,?,?,?)',
             (request_id, actor_id, action, detail))
 
@@ -587,7 +593,7 @@ def role_scope(u):
     if u['role'] == 'advisor':
         return ['s.advisor_id=?'], [u['id']]
     if u['role'] == 'faculty':
-        return ['s.department=?'], [u['department']]
+        return (['s.department=?'], [u['department']]) if u['department'] else (['1=0'], [])
     return [], []
 
 
@@ -649,7 +655,7 @@ def todo_scope(u):
     if u['role'] == 'faculty':
         depts = sorted(approvable_departments(u))
         if not depts:
-            return 2, '0', []
+            return 2, '1=0', []
         ph = ','.join('?' * len(depts))
         return 2, f's.department IN ({ph})', depts
     return None, '', []
@@ -1282,7 +1288,7 @@ def todo_filter(u, filters=None):
     計數與分頁查詢共用同一份條件，避免「列表有資料、總筆數卻算錯」。
     """
     level, cond, args = todo_scope(u)
-    if level is not None and cond == '0':
+    if level is not None and cond == '1=0':
         return None, []
     conds = ["r.status='pending'"]
     params = []
@@ -1660,7 +1666,9 @@ def new_request():
             # 逐句 commit 的話，中途失敗會留下「有假單沒有審批記錄」的孤兒。
             # atomic() 另負責在提交後才寄出通知郵件（不佔著寫入鎖寄信）。
             with atomic():
-                # Within BEGIN IMMEDIATE, another simultaneous submit cannot pass the same check.
+                # Serialize the check and insert per student on PostgreSQL; SQLite holds its writer lock.
+                if using_postgres():
+                    q('SELECT id FROM users WHERE id=? FOR UPDATE', (u['id'],), one=True)
                 if overlapping_requests(u['id'], start_date, end_date) or quota_exceeded(u['id'], ltype, start_date, days):
                     if final_path:
                         os.remove(final_path)
@@ -2167,7 +2175,7 @@ def stats():
              f"COALESCE(SUM(CASE WHEN r.status='pending' THEN 1 ELSE 0 END),0) pending_cnt, "
              f"COALESCE(SUM(CASE WHEN r.status='rejected' THEN 1 ELSE 0 END),0) rejected_cnt "
              f'FROM users s LEFT JOIN leave_requests r ON r.student_id=s.id '
-             f"{where} GROUP BY s.id HAVING total_cnt>0 ORDER BY approved_days DESC", args)
+             f"{where} GROUP BY s.id HAVING COUNT(r.id)>0 ORDER BY approved_days DESC", args)
 
     # 假別統計同樣受範圍限制（導師只看自己的學生、院系只看本院系）
     type_conds, type_args = role_scope(u)
@@ -2240,7 +2248,7 @@ def export_csv():
         yield buf.getvalue()
         buf.seek(0)
         buf.truncate(0)
-        cur = get_db().execute(sql, args)
+        cur = run_query(sql, args)
         try:
             while True:
                 batch = cur.fetchmany(200)

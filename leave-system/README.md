@@ -1,5 +1,17 @@
 # 線上請假系統 · 1.21.0-pilot.1
 
+## PostgreSQL 評估路徑（選配 · 非全量上線）
+
+此路徑只供單校隔離評估，不能取代 Windows 單機試點。先在兩個**全新的空資料庫**中配置 PostgreSQL 14+，由校方 IT 建立只能連接評估庫的角色，並在受控工作站安裝 `pip install -r requirements-pg.txt`。先依上文建立並停止 SQLite 試點，執行 `pilot.py backup` 取得**含附件**的備份包。這個來源只應含虛構資料。
+
+1. `set LEAVE_PG_DSN=postgresql://<role>:<password>@<host>:5432/<database>`（本機以外必須使用 `sslmode=verify-full`），`set LEAVE_STATE_DIR=<新的本機私有目錄>`。
+2. `python pg_pilot.py import-backup <verified-bundle>`：只會寫入空 `public` schema；有任何物件即停止。來源、SQLite 資料庫和附件都不會被覆寫。本機目錄與資料庫以隨機 site ID 雙向綁定。
+3. `python pg_pilot.py check`，再 `python pg_pilot.py serve`。首頁仍只有登入；`bind-sso` 和 `manage` 的可用範圍與 SQLite 版一致，但**禁止從 PostgreSQL 還原 SQLite 備份**。
+4. `python pg_pilot.py backup` 會在可重複讀快照中匯出全部應用表，附掛附件後驗證雜湊與 SQLite 完整性；可再以 `import-backup` 還原到另一個全新資料庫與空本機目錄。
+5. `python accept_pg.py --pg-bin <PostgreSQL bin 目錄>` 會自行建立並銷毀本機及時資料庫；只接受在本機空餘埠執行，不會連到既有服務。輸出包含功能結果與本機取樣延遲，不是容量認證。
+
+已銷毀集群上的 PostgreSQL 17.12 實測：8 個並行提交只建立 1 張單、兩級審批、學生隔離、統計與 CSV 匯出、site 不匹配拒絕、覆寫拒絕，以及還原後資料核對皆通過。仍須校方在自己的 HA、TLS、連線數、備份與監控環境驗收；此路徑不提供多校租戶隔離、英文介面或正式 SLA。
+
 ## 單校試點
 
 原倉 [LICENSE](../LICENSE) 僅免費授權內部評估；生產部署須另有商業授權。本次不修改原授權。Windows 建置：在 `leave-system` 安裝 `pyinstaller==6.22.3` 和 `requirements.txt`，執行 `python build_windows.py <輸出資料夾>`。

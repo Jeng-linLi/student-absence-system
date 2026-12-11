@@ -22,6 +22,7 @@ v1.6.0 以前，課表是「所有學生共用同一份 DEMO_TIMETABLE」——`
     學號,星期,開始時間,結束時間,課程代碼,類型,教室,備註
 """
 import csv
+import sqlite3
 
 from calendar_import import WEEKDAY_ALIASES   # 星期別名集中在一處，兩邊一致
 
@@ -228,7 +229,9 @@ def _insert_row(sid, r, source):
                 'course_code) DO UPDATE SET kind=excluded.kind, '
                 'room=excluded.room, note=excluded.note, source=excluded.source',
                 args)
-    except Exception:
+    except sqlite3.OperationalError as exc:
+        if 'ON CONFLICT clause does not match' not in str(exc):
+            raise
         # 唯一索引不存在（舊庫有重複資料，建索引時被略過）→ 手動去重再寫入
         execute('DELETE FROM timetable WHERE student_id=? AND weekday=? '
                 'AND start_time=? AND end_time=? AND course_code=?',

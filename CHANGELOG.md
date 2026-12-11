@@ -17,6 +17,13 @@ All notable changes to this project are documented in this file.
 - Windows 本機驗收：302 passed、1 skipped（無建立符號連結權限）；263 smoke checks passed。原始碼和獨立 EXE 均透過真實 HTTP 完成建帳、兩筆並行提交僅一張成功、兩級審批、學生查結果及停服備份。另以獨立目錄完成還原演練。
 - 不宣稱校方對接、全校負載、完整英文介面、法律／SLA 或商用發行已驗收。
 
+### PostgreSQL 隔離評估（未發佈、非全校生產）
+
+- 新增只進步匯入的 `pg_pilot.py`／`pg_store.py`：拒絕非空目标 schema、隨機 site ID 雙向綁定、遠端連線強制 verify-full、SQLite 备份還原禁止寫入 PostgreSQL；匯入前核對完整性、管理員、表格欄位、附件與列數。
+-  調整交易、RETURNING id、PostgreSQL 並行送單的 row lock、HAVING 別名與 CASE max 相容性；事件饋送在中國本地時區下以交易順序推進。
+- 新增可重複讀快照的可驗證可攜備份及 `accept_pg.py` 銷毀式本機集群驗收。PostgreSQL 17.12 實測八個並行提交只建立一張單、兩級審批、隔離／統計／匯出及還原核對通過；本機 80 次讀取 p95 約 168 ms，**不作為容量認證**。
+- 修正 test_v23 以假單 ID 而非可能被其他測試共用的文字判斷 CSV 篩選結果。
+
 ## [1.20.0] — 2026-11-10
 
 **安全與正確性修復：共享附件的完整生命週期，以及 Email 異動後的驗證狀態與安全連結。**

@@ -7,7 +7,7 @@ One problem, three artefacts: a **runnable prototype**, an **enterprise design p
 
 一個問題，三份產出：可執行的原型、企業級設計提案包，以及促成這一切的個人創意作業。
 
-**可執行版本：`1.21.0-pilot.1` · 單校單機試點，不是全校生產認證。** 在 `leave-system` 安裝 `requirements.txt`，執行 `python pilot.py init`、`python pilot.py serve`，開啟 `http://127.0.0.1:5055`。沒有示範帳密。**[試點操作與上線閘門](leave-system/README.md#單校試點)**。
+**可執行版本：`1.21.0-pilot.1` · 單校單機試點，不是全校生產認證。** 在 `leave-system` 安裝 `requirements.txt`，執行 `python pilot.py init`、`python pilot.py serve`，開啟 `http://127.0.0.1:5055`。沒有示範帳密。**[試點操作與上線閘門](leave-system/README.md#單校試點)**。另有[隔離式 PostgreSQL 評估路徑](leave-system/README.md#postgresql-評估路徑選配--非全量上線)，不是全校正式部署。
 
 以下 v1.20.0 的版本紀錄與原型說明為歷史基線。試點入口不使用下文的示範啟動及舊 SSO 映射。
 · 商業化方案見 [`COMMERCIAL.md`](COMMERCIAL.md)

@@ -223,21 +223,26 @@ def test_stats_search_and_invalid_term_shows_current_term(data):
 
 def test_export_respects_keyword_date_and_term_filters(data):
     admin = _login('admin', 'Demo@2026')
-    keyword = admin.get('/export', query_string={'q': '關鍵字甲'}).get_data(as_text=True)
-    assert '關鍵字甲' in keyword and '關鍵字乙' not in keyword
+    def export_ids(query):
+        import csv
+        import io
+        text = admin.get('/export', query_string=query).get_data(as_text=True)
+        rows = list(csv.DictReader(io.StringIO(text.lstrip('\ufeff'))))
+        return {int(r['假單號']) for r in rows}
 
-    december = admin.get('/export', query_string={
-        'q': NAME_A, 'date_from': '2026-12-01',
-        'date_to': '2026-12-31'}).get_data(as_text=True)
-    assert '另一事由' in december and '關鍵字甲' not in december
+    keyword_ids = export_ids({'q': '關鍵字甲'})
+    assert data['rid_nov'] in keyword_ids and data['rid_other'] not in keyword_ids
+
+    december_ids = export_ids({'q': NAME_A, 'date_from': '2026-12-01',
+                               'date_to': '2026-12-31'})
+    assert data['rid_dec'] in december_ids and data['rid_nov'] not in december_ids
     audit = q("SELECT detail FROM audit_logs WHERE action='export' "
               'ORDER BY id DESC LIMIT 1', one=True)['detail']
     assert '篩選：q,date_from,date_to' in audit
 
     term = app_module.current_term()
-    scoped = admin.get('/export', query_string={
-        'q': NAME_A, 'term': str(term['id'])}).get_data(as_text=True)
-    assert '關鍵字甲' in scoped and '搜尋乙生' not in scoped
+    scoped_ids = export_ids({'q': NAME_A, 'term': str(term['id'])})
+    assert data['rid_nov'] in scoped_ids and data['rid_other'] not in scoped_ids
 
 
 # --------------------------------------------------------------------------
