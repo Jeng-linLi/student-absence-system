@@ -240,7 +240,13 @@ def test_export_respects_keyword_date_and_term_filters(data):
               'ORDER BY id DESC LIMIT 1', one=True)['detail']
     assert '篩選：q,date_from,date_to' in audit
 
-    term = app_module.current_term()
+    # Do not assume the globally selected term covers the fixture dates: other
+    # test modules legitimately change the current term. Pick the term that
+    # actually covers the November request so this assertion stays deterministic.
+    term = q('SELECT * FROM terms WHERE date(?) BETWEEN date(start_date) '
+             'AND date(end_date) ORDER BY start_date DESC LIMIT 1',
+             ('2026-11-10',), one=True)
+    assert term is not None
     scoped_ids = export_ids({'q': NAME_A, 'term': str(term['id'])})
     assert data['rid_nov'] in scoped_ids and data['rid_other'] not in scoped_ids
 
